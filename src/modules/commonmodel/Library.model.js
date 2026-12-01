@@ -37,6 +37,13 @@ const librarySchema = new mongoose.Schema(
       default: ""
     },
 
+    whatsAppPoster: {
+      filename: String,
+      contentType: String,
+      originalName: String,
+      uploadedAt: Date
+    },
+
     isActive: {
       type: Boolean,
       default: true

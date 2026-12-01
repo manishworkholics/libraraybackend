@@ -203,22 +203,24 @@ export const getAllEnquiries = async (req, res) => {
       },
     ];
 
+    const searchTerm = search.trim();
+
     // =========================================================
     // 🔍 SEARCH FILTER
     // =========================================================
 
-    if (search.trim()) {
+    if (searchTerm) {
       filters.push({
         $or: [
           {
             name: {
-              $regex: search.trim(),
+              $regex: searchTerm,
               $options: "i",
             },
           },
           {
             contact: {
-              $regex: search.trim(),
+              $regex: searchTerm,
               $options: "i",
             },
           },
@@ -339,6 +341,38 @@ export const getAllEnquiries = async (req, res) => {
         .limit(pageLimit)
         .lean();
 
+    // Registered students remain excluded from the enquiry list above. When a
+    // search is entered, return their matches separately so the UI can show
+    // them without treating them as enquiry records.
+    let registeredSearchResults = [];
+
+    if (searchTerm) {
+      const escapedSearchTerm = searchTerm.replace(
+        /[.*+?^${}()|[\]\\]/g,
+        "\\$&"
+      );
+      const searchRegex = new RegExp(escapedSearchTerm, "i");
+
+      registeredSearchResults = await Student.find(
+        {
+          libraryId,
+          $or: [
+            { name: searchRegex },
+            { phone: searchRegex },
+          ],
+        },
+        {
+          name: 1,
+          phone: 1,
+          email: 1,
+          enrollmentNumber: 1,
+          course: 1,
+        }
+      )
+        .sort({ name: 1 })
+        .lean();
+    }
+
     // =========================================================
     // RESPONSE
     // =========================================================
@@ -350,6 +384,7 @@ export const getAllEnquiries = async (req, res) => {
         total / pageLimit
       ),
       enquiries,
+      registeredSearchResults,
     });
 
   } catch (error) {
@@ -397,6 +432,13 @@ export const updateEnquiry = async (req, res) => {
   try {
     const { id } = req.params;
     const { libraryId } = req.user;
+    const { name, contact, address, course } = req.body;
+
+    if (!name || !contact || !address || !course) {
+      return res.status(400).json({
+        message: "Please fill all required fields"
+      });
+    }
 
     const enquiry = await Enquiry.findOneAndUpdate(
       { _id: id, libraryId },

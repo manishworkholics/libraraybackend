@@ -1708,7 +1708,7 @@ export const getRenewalList = async (req, res) => {
           ? `${studentId}_${endDateKey}`
           : null;
 
-      // Find renewal linked to this exact original fee record
+      // FIND RENEWAL LINKED TO ORIGINAL FEE
       const linkedRenewals = fees
         .filter(
           (renewal) =>
@@ -1793,8 +1793,6 @@ export const getRenewalList = async (req, res) => {
 
     const formattedFees = renewalFees.map(
       ({ fee, completedRenewal }) => {
-        const studentId = fee.studentId?._id?.toString();
-
         const name = fee.studentId?.name || "-";
 
         const enrollmentNumber =
@@ -1802,35 +1800,25 @@ export const getRenewalList = async (req, res) => {
 
         const phone = fee.studentId?.phone || "-";
 
-        const completedRenewalPayment =
+        // RENEWAL PAYMENT DATE
+        const completedRenewalPaymentDate =
           completedRenewal?.paymentDate
-            ? new Date(completedRenewal.paymentDate)
+            ? getDateKey(completedRenewal.paymentDate)
             : null;
 
-        // Check whether a renewal payment exists in selected month.
-        // This check does not depend on whether the renewal is fully paid.
+        // CHECK RENEWAL PAYMENT IN SELECTED MONTH
         const hasRenewalThisMonth = Boolean(
-          completedRenewalPayment &&
-          !Number.isNaN(completedRenewalPayment.getTime()) &&
-          completedRenewalPayment >= startDate &&
-          completedRenewalPayment < endDate
+          completedRenewal?.paymentDate &&
+          new Date(completedRenewal.paymentDate) >= startDate &&
+          new Date(completedRenewal.paymentDate) < endDate
         );
 
-        // A renewal record by itself is not proof of a completed renewal.
-        // If its payment receipt was deleted (or it still has a balance),
-        // the renewal must return to Pending in the renewal list.
-        const completedRenewalIsSettled = Boolean(
-          completedRenewal &&
-          Number(completedRenewal.dueAmount || 0) <= 0 &&
-          (!completedRenewal.paymentStatus ||
-            String(completedRenewal.paymentStatus).toLowerCase() === "paid")
-        );
-
+        // RENEWAL STATUS
+        // Renewal record exists = Completed.
+        // Due amount does not affect renewal status.
         const isRenewed = Boolean(
-          completedRenewalPayment &&
-          completedRenewalIsSettled &&
-          completedRenewalPayment >= startDate &&
-          completedRenewalPayment < endDate
+          completedRenewal &&
+          completedRenewal.transactionType === "renewal"
         );
 
         const status = isRenewed
@@ -1864,7 +1852,7 @@ export const getRenewalList = async (req, res) => {
           }
         }
 
-        // EXISTING DATES
+        // ORIGINAL FEE DATES
         const paymentDate = fee.paymentDate
           ? getDateKey(fee.paymentDate)
           : null;
@@ -1881,29 +1869,26 @@ export const getRenewalList = async (req, res) => {
           ? getDateKey(fee.endDate)
           : null;
 
-        const completedRenewalPaymentDate =
-          completedRenewal?.paymentDate
-            ? getDateKey(completedRenewal.paymentDate)
-            : null;
-
-        const displayPaymentDate = isRenewed
-          ? completedRenewalPaymentDate
-          : paymentDate;
-
+        // NEW RENEWAL DATES
         const completedRenewalEndDate =
           completedRenewal?.endDate
             ? getDateKey(completedRenewal.endDate)
             : null;
 
+        // DISPLAY PAYMENT DATE
+        const displayPaymentDate = completedRenewal
+          ? completedRenewalPaymentDate
+          : paymentDate;
+
         return {
           ...fee,
 
-          // Student
+          // STUDENT
           name,
           enrollmentNumber,
           phone,
 
-          // EXISTING TABLE PAYMENT FIELDS
+          // PAYMENT DETAILS
           cashAmount,
           onlineAmount,
           paidAmount,
@@ -1911,11 +1896,11 @@ export const getRenewalList = async (req, res) => {
           paymentStatus: finalPaymentStatus,
           previousDueAmount,
 
-          // Renewal status
+          // RENEWAL STATUS
           status,
           isRenewed,
 
-          // EXISTING TABLE DATES
+          // ORIGINAL FEE DATES
           paymentDate: displayPaymentDate,
           renewalDate,
           startDate: startDateFormatted,
@@ -1924,18 +1909,21 @@ export const getRenewalList = async (req, res) => {
           lastRenewalDate: startDateFormatted,
           renewDate: displayPaymentDate,
 
-          nextRenewDate: isRenewed
-            ? completedRenewalEndDate
-            : endDateFormatted,
+          // NEXT RENEWAL DATE
+          nextRenewDate:
+            completedRenewalEndDate || endDateFormatted,
 
           completedRenewalId:
-            isRenewed ? completedRenewal?._id || null : null,
+            isRenewed
+              ? completedRenewal?._id || null
+              : null,
 
           completedRenewalPaymentDate,
           completedRenewalEndDate,
 
-          // LATEST RENEWAL DATA FOR EDIT / UPDATE FORMS
-          formRenewalId: completedRenewal?._id || fee._id,
+          // EDIT / UPDATE FORM DATA
+          formRenewalId:
+            completedRenewal?._id || fee._id,
 
           formStudyHours:
             completedRenewal?.studyHours ??
@@ -1989,7 +1977,7 @@ export const getRenewalList = async (req, res) => {
             fee.planType ??
             "",
 
-          // Transaction
+          // TRANSACTION
           transactionType:
             fee.transactionType || "new_admission",
 
@@ -1998,13 +1986,13 @@ export const getRenewalList = async (req, res) => {
               ? "Renewal"
               : "New Admission",
 
-          // Action
+          // ACTION
           canRenew: !hasRenewalThisMonth,
         };
       }
     );
 
-    // SORT BY MEMBERSHIP END DATE
+    // SORT BY ORIGINAL MEMBERSHIP END DATE
     formattedFees.sort((a, b) => {
       const dateA = a.endDate
         ? new Date(a.endDate).getTime()
@@ -2022,6 +2010,7 @@ export const getRenewalList = async (req, res) => {
       success: true,
       data: formattedFees,
     });
+
   } catch (error) {
     console.error("Get Renewal List Error:", error);
 
